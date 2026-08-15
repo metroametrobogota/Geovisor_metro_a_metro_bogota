@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+  <title>Geoportal de Consulta</title>
+
+  <!-- Leaflet -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+
+  <!-- Estilos del geoportal -->
+  <link rel="stylesheet" href="style.css">
+</head>
+
+<body>
+
+  <main class="geoportal">
+
+    <aside id="panel" class="sidebar">
+
+      <section class="brand">
+        <div class="brand-mark">
+          <div class="brand-star star-a">★</div>
+          <div class="brand-star star-b">★</div>
+          <div class="brand-star star-c">★</div>
+          <div class="brand-letter">A</div>
+        </div>
+
+        <div class="brand-text">
+          <h1>Geoportal</h1>
+          <p>Datos recolectados en campo</p>
+        </div>
+      </section>
+
+      <!-- 1. Herramientas -->
+      <section class="panel-card">
+        <div class="section-header">
+          <h2>Herramientas</h2>
+          <span class="section-chip">Mapa</span>
+        </div>
+
+        <div class="tool-grid">
+          <button id="btn_distancia" class="btn-tool" type="button" onclick="activarHerramienta('distancia')">
+            <span>📏</span>
+            Medir distancia
+          </button>
+
+          <button id="btn_area" class="btn-tool" type="button" onclick="activarHerramienta('area')">
+            <span>▰</span>
+            Medir área
+          </button>
+
+          <button id="btn_coordenadas" class="btn-tool" type="button" onclick="activarHerramienta('coordenadas')">
+            <span>⌖</span>
+            Coordenadas
+          </button>
+
+          <button class="btn-tool btn-tool-light" type="button" onclick="limpiarHerramientas()">
+            <span>×</span>
+            Limpiar
+          </button>
+        </div>
+
+        <div id="resultadoHerramienta" class="tool-result">
+          Selecciona una herramienta para iniciar.
+        </div>
+
+        <div id="estado" class="status status-loading">
+          Cargando capas automáticamente...
+        </div>
+      </section>
+
+      <!-- 2. Listado de capas -->
+      <section class="panel-card">
+        <div class="section-header">
+          <h2>Listado de capas</h2>
+          <span class="section-chip">SIG</span>
+        </div>
+
+        <div class="lista-capas" id="listaCapas"></div>
+      </section>
+
+      <!-- 3. Mapas base -->
+      <section class="panel-card">
+        <div class="section-header">
+          <h2>Mapas base</h2>
+          <span class="section-chip">Base</span>
+        </div>
+
+        <div class="base-map-list">
+          <label class="base-option">
+            <input type="radio" name="mapa_base" value="osm" checked>
+            <span>
+              <strong>OpenStreetMap</strong>
+              <small>Mapa base predeterminado</small>
+            </span>
+          </label>
+
+          <label class="base-option">
+            <input type="radio" name="mapa_base" value="esri">
+            <span>
+              <strong>Esri Satélite</strong>
+              <small>Imagen satelital mundial</small>
+            </span>
+          </label>
+
+          <label class="base-option">
+            <input type="radio" name="mapa_base" value="orto_bogota">
+            <span>
+              <strong>Ortofoto Bogotá 2025</strong>
+              <small>WMS Catastro Bogotá</small>
+            </span>
+          </label>
+        </div>
+      </section>
+
+      <section class="footer-panel">
+        <strong>Alcaldía Mayor de Bogotá</strong>
+        <span>Geoportal institucional</span>
+      </section>
+
+    </aside>
+
+    <section class="map-shell">
+      <div class="map-title">
+        <span class="map-title-kicker">Geoportal de Consulta</span>
+        <strong>Seguimiento y recolección territorial</strong>
+      </div>
+
+      <div id="map"></div>
+    </section>
+
+  </main>
+
+  <!-- Leaflet -->
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+
+  <!-- Lógica del geoportal -->
+  <script src="script.js"></script>
+
+</body>
+</html>
