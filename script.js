@@ -35,9 +35,10 @@ const map = L.map("map", {
 // OpenStreetMap carga siempre por defecto.
 // =====================================================
 
-const osm = L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+const osm = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+  maxNativeZoom: 19,
   maxZoom: 22,
-  attribution: "© OpenStreetMap"
+  attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
 });
 
 const esriSatelite = L.tileLayer(
@@ -94,6 +95,8 @@ function cambiarMapaBase(nombreMapa) {
 
 crearPane("prediosPane", 410, false);
 crearPane("construccionesPane", 430, false);
+crearPane("viasPane", 640, true);
+crearPane("parquesPane", 750, true);
 crearPane("manzanasPane", 450, false);
 crearPane("redVialPane", 460, false);
 crearPane("sectoresPane", 470, false);
@@ -199,6 +202,18 @@ const capas = [
     popup: false,
     pane: "redVialPane",
     simbolo: "red_vial"
+  },
+  {
+    vista: "vias", nombre: "Vías", tipo: "vias", simbolo: "vias",
+    pane: "viasPane", visible: true, popup: true,
+    subtitulo: "Tramo vial",
+    camposPopup: [["eje_vial", "Eje vial"], ["desde", "Desde"], ["hasta", "Hasta"]]
+  },
+  {
+    vista: "parques", nombre: "Parques", tipo: "parques", simbolo: "parques",
+    pane: "parquesPane", visible: true, popup: true,
+    subtitulo: "Información del parque",
+    camposPopup: [["cod_parque", "Código del parque"], ["nombre", "Nombre"], ["ubicacion", "Ubicación"]]
   },
   {
     vista: "v_predios_web",
@@ -532,11 +547,36 @@ function crearPanelCapas() {
     `;
 
     contenedor.appendChild(div);
+    if (capa.camposPopup) {
+      const boton = document.createElement("button");
+      boton.className = "ubicar-capa";
+      boton.textContent = "Ubicar";
+      boton.title = "Acercar a " + capa.nombre;
+      boton.disabled = true;
+      boton.id = "ubicar_" + capa.vista;
+      boton.addEventListener("click", () => {
+        const layer = capasCargadas[capa.vista];
+        if (!layer || !layer.getBounds().isValid()) return;
+        document.getElementById("check_" + capa.vista).checked = true;
+        toggleCapa(capa.vista, true);
+        map.fitBounds(layer.getBounds(), { padding: [36, 36], maxZoom: 18 });
+      });
+      div.insertBefore(boton, div.lastElementChild);
+      div.classList.add("con-ubicacion");
+    }
 
     setTimeout(() => {
       const check = document.getElementById(`check_${capa.vista}`);
       check.addEventListener("change", function() {
-        toggleCapa(capa.vista, this.checked);
+        if (capa.camposPopup && this.checked && !capasCargadas[capa.vista]) {
+          cargarOpcional(capa, this).then(() => {
+            if (Object.keys(capasCargadas).length === capas.length) {
+              estado(`${capas.length} capas cargadas.`, "ok");
+            }
+          });
+        } else {
+          toggleCapa(capa.vista, this.checked);
+        }
       });
     }, 0);
   });
@@ -544,6 +584,10 @@ function crearPanelCapas() {
 
 function crearSimboloLeyenda(capa) {
   switch (capa.simbolo) {
+    case "vias":
+      return '<span class="legend-symbol"><span class="legend-line legend-vias"></span></span>';
+    case "parques":
+      return '<span class="legend-symbol"><span class="legend-parques"></span></span>';
     case "pin":
       return `<span class="legend-symbol legend-pin"></span>`;
 
@@ -631,11 +675,11 @@ function esUrlImagen(url) {
 
 
 // =====================================================
-// POPUP SOLO PARA DATOS RECOLECTADOS
+// FICHAS DE CONSULTA
 // =====================================================
 
-function crearPopupDatosRecolectados(propiedades) {
-  const camposMostrar = [
+function crearPopup(capa, propiedades) {
+  const camposMostrar = capa.camposPopup || [
     ["fecha", "Fecha"],
     ["responsable", "Responsable"],
     ["barrio", "Barrio"],
@@ -654,8 +698,8 @@ function crearPopupDatosRecolectados(propiedades) {
 
   html += `
     <div class="popup-header">
-      <h3>Datos recolectados</h3>
-      <span>Registro capturado desde formulario web</span>
+      <h3>${escaparHTML(capa.nombre)}</h3>
+      <span>${escaparHTML(capa.subtitulo || "Registro capturado desde formulario web")}</span>
     </div>
   `;
 
@@ -665,17 +709,21 @@ function crearPopupDatosRecolectados(propiedades) {
   camposMostrar.forEach(([campo, etiqueta]) => {
     const valor = propiedades[campo];
 
-    if (valor !== null && valor !== undefined && valor !== "") {
+    const disponible = valor != null && String(valor).trim() !== "";
+    if (disponible || capa.camposPopup) {
       html += `
         <tr>
           <td>${etiqueta}</td>
-          <td>${escaparHTML(valor)}</td>
+          <td>${disponible ? escaparHTML(valor) : "Sin información"}</td>
         </tr>
       `;
     }
   });
 
   html += `</table>`;
+  if (capa.camposPopup && !capa.camposPopup.some(([campo]) => Object.hasOwn(propiedades, campo))) {
+    html += "<small>Supabase solo devolvió la geometría. Revisa los permisos y nombres de los campos.</small>";
+  }
 
   if (esUrlImagen(propiedades.foto_antes_url)) {
     const urlAntes = escaparAtributo(propiedades.foto_antes_url);
@@ -739,7 +787,7 @@ map.on("popupopen", function(e) {
 // CONSULTA A SUPABASE CON PAGINACIÓN
 // =====================================================
 
-async function consultarSupabase(vista) {
+async function consultarSupabase(vista, campos = "*") {
   const registros = [];
   const tamanoBloque = 1000;
   let inicio = 0;
@@ -747,7 +795,7 @@ async function consultarSupabase(vista) {
 
   while (continuar) {
     const fin = inicio + tamanoBloque - 1;
-    const endpoint = `${SUPABASE_REST_URL}${vista}?select=*`;
+    const endpoint = `${SUPABASE_REST_URL}${vista}?select=${campos}`;
 
     const respuesta = await fetch(endpoint, {
       cache: "no-store",
@@ -787,6 +835,10 @@ async function consultarSupabase(vista) {
 
 function estiloCapa(capa) {
   switch (capa.tipo) {
+    case "vias":
+      return { pane: capa.pane, color: "#e85b08", weight: 5, opacity: 1, fill: false, lineCap: "round" };
+    case "parques":
+      return { pane: capa.pane, radius: 9, color: "#064b29", weight: 2.5, fill: true, fillColor: "#43dc74", fillOpacity: 1 };
     case "localidad":
       return {
         pane: capa.pane,
@@ -865,8 +917,75 @@ function estiloCapa(capa) {
 // CARGA DE CAPAS
 // =====================================================
 
+async function cargarOpcional(capa, check) {
+  const contador = document.getElementById(`count_${capa.vista}`);
+  check.disabled = true;
+  contador.textContent = "…";
+  contador.title = "";
+  try {
+    const layer = await cargarUnaCapa(capa);
+    document.getElementById("ubicar_" + capa.vista).disabled = !layer;
+    if (!layer) {
+      check.checked = false;
+      contador.title = "Sin registros visibles con la clave pública";
+    }
+  } catch (error) {
+    check.checked = false;
+    contador.textContent = "Error";
+    contador.title = error.message.split("<br>")[0];
+    console.warn(capa.nombre, error);
+  } finally {
+    check.disabled = false;
+  }
+}
+
+// Las tablas PostGIS pueden entregar geom en hexadecimal (WKB/EWKB).
+function leerGeometriaPostGIS(valor) {
+  if (typeof valor !== "string") return valor;
+  const texto = valor.trim().replace(/^\\x/i, "");
+  if (!/^(?:01|00)(?:[a-f0-9]{2})+$/i.test(texto)) return JSON.parse(texto);
+  const datos = new DataView(Uint8Array.from(texto.match(/../g), h => parseInt(h, 16)).buffer);
+  let pos = 0;
+  function leer(tipoEsperado) {
+    const little = datos.getUint8(pos++) === 1;
+    const entero = () => { const n = datos.getUint32(pos, little); pos += 4; return n; };
+    const codigo = entero();
+    const base = codigo & 0xffff;
+    const tipo = base % 1000;
+    const dim = Math.floor(base / 1000);
+    const z = (codigo & 0x80000000) || dim === 1 || dim === 3;
+    const m = (codigo & 0x40000000) || dim === 2 || dim === 3;
+    if (codigo & 0x20000000) entero();
+    if (tipoEsperado && tipo !== tipoEsperado) throw new Error("Geometría compuesta inválida");
+    function punto() {
+      const xy = [datos.getFloat64(pos, little), datos.getFloat64(pos + 8, little)];
+      pos += 16 + (z ? 8 : 0) + (m ? 8 : 0);
+      return xy;
+    }
+    if (tipo === 1) return {type: "Point", coordinates: punto()};
+    const nombres = {2: "LineString", 4: "MultiPoint", 5: "MultiLineString"};
+    if (!nombres[tipo]) throw new Error("Tipo PostGIS inesperado");
+    const cantidad = entero();
+    if (cantidad > (datos.byteLength - pos) / 9) throw new Error("Geometría incompleta");
+    return {type: nombres[tipo], coordinates: Array.from({length: cantidad},
+      () => tipo === 2 ? punto() : leer(tipo - 3).coordinates)};
+  }
+  return leer();
+}
+
 async function cargarUnaCapa(capa) {
-  const datos = await consultarSupabase(capa.vista);
+  let datos;
+  if (capa.camposPopup) {
+    const campos = ["geom", ...capa.camposPopup.map(([campo]) => campo)];
+    try {
+      datos = await consultarSupabase(capa.vista, campos.join(","));
+    } catch (error) {
+      console.warn("No se pudieron consultar los atributos de " + capa.nombre, error);
+      datos = await consultarSupabase(capa.vista, "geom");
+    }
+  } else {
+    datos = await consultarSupabase(capa.vista);
+  }
 
   if (!datos || datos.length === 0) {
     document.getElementById(`count_${capa.vista}`).innerHTML = "0";
@@ -886,12 +1005,19 @@ async function cargarUnaCapa(capa) {
       }
 
       if (typeof geom === "string") {
-        geom = JSON.parse(geom);
+        geom = capa.camposPopup ? leerGeometriaPostGIS(geom) : JSON.parse(geom);
       }
 
       if (!geom.type || !geom.coordinates) {
         console.warn("Geometría no válida:", row);
         return;
+      }
+
+      if (capa.camposPopup) {
+        let punto = geom.coordinates;
+        while (Array.isArray(punto[0])) punto = punto[0];
+        if (!Number.isFinite(punto[0]) || !Number.isFinite(punto[1]) ||
+            Math.abs(punto[0]) > 180 || Math.abs(punto[1]) > 90) return;
       }
 
       features.push({
@@ -905,6 +1031,9 @@ async function cargarUnaCapa(capa) {
     }
   });
 
+  if (capa.camposPopup && !features.length) {
+    throw new Error("Se requiere geom en GeoJSON con longitud y latitud (EPSG:4326)");
+  }
   if (features.length === 0) {
     document.getElementById(`count_${capa.vista}`).innerHTML = "0";
     return null;
@@ -915,12 +1044,18 @@ async function cargarUnaCapa(capa) {
     features: features
   };
 
+  // SVG permite pulsar las líneas bajo los espacios vacíos de la capa de puntos.
+  const renderer = capa.camposPopup ? L.svg({pane: capa.pane}) : undefined;
   const layer = L.geoJSON(geojson, {
+    renderer,
     pane: capa.pane || "overlayPane",
     style: estiloCapa(capa),
     interactive: capa.popup === true,
 
     pointToLayer: function(feature, latlng) {
+      if (capa.tipo === "parques") {
+        return L.circleMarker(latlng, { ...estiloCapa(capa), renderer, interactive: true });
+      }
       if (capa.tipo === "datos") {
         const marker = L.marker(latlng, {
           icon: iconoDatosRecolectados,
@@ -946,7 +1081,7 @@ async function cargarUnaCapa(capa) {
 
     onEachFeature: function(feature, layerFeature) {
       if (capa.popup === true) {
-        const contenidoPopup = crearPopupDatosRecolectados(feature.properties);
+        const contenidoPopup = crearPopup(capa, feature.properties);
 
         layerFeature.bindPopup(contenidoPopup, {
           maxWidth: 350,
@@ -958,10 +1093,7 @@ async function cargarUnaCapa(capa) {
           className: "popup-contenedor"
         });
 
-        layerFeature.on("click", function(event) {
-          L.DomEvent.stopPropagation(event);
-          layerFeature.openPopup();
-        });
+        // Leaflet abre la ficha en el punto exacto del clic sobre el tramo.
       }
 
       if (capa.tipo === "sectores") {
@@ -985,7 +1117,7 @@ async function cargarUnaCapa(capa) {
 
   layer.eachLayer(l => grupoTotal.addLayer(l));
 
-  document.getElementById(`count_${capa.vista}`).innerHTML = datos.length;
+  document.getElementById(`count_${capa.vista}`).textContent = features.length;
 
   const checkbox = document.getElementById(`check_${capa.vista}`);
 
@@ -1011,9 +1143,14 @@ async function cargarTodasLasCapas() {
     capasCargadas = {};
     grupoTotal = L.featureGroup();
 
+    const nuevas = capas.filter(capa => capa.camposPopup);
+    const cargaNuevas = Promise.all(nuevas.map(capa =>
+      cargarOpcional(capa, document.getElementById(`check_${capa.vista}`))
+    ));
     let cargadas = 0;
 
     for (const capa of capas) {
+      if (capa.camposPopup) continue;
       estado(`Cargando ${capa.nombre}...`, "loading");
 
       const layer = await cargarUnaCapa(capa);
@@ -1029,7 +1166,14 @@ async function cargarTodasLasCapas() {
     // No se ejecuta zoomGeneral() automáticamente.
     volverVistaInicial();
 
-    estado(`${cargadas} capa(s) cargada(s) automáticamente.`, "ok");
+    await cargaNuevas;
+    const pendientes = nuevas.filter(capa => !capasCargadas[capa.vista]);
+    cargadas += nuevas.length - pendientes.length;
+    if (pendientes.length) {
+      estado(`${cargadas} capas cargadas. Sin datos visibles en ${pendientes.map(c => c.nombre).join(", ")}. Marca la capa para reintentar.`, "error");
+    } else {
+      estado(`${cargadas} capa(s) cargada(s) automáticamente.`, "ok");
+    }
 
   } catch (error) {
     console.error(error);
