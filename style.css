@@ -509,6 +509,42 @@ body {
   background: transparent;
 }
 
+.legend-vias {
+  border-top: 5px solid #e85b08;
+  transform: rotate(-18deg);
+}
+
+.legend-parques {
+  position: absolute;
+  left: 7px;
+  top: 1px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  border: 2px solid #064b29;
+  background: #43dc74;
+}
+
+.item-capa.con-ubicacion {
+  grid-template-columns: 1fr auto auto;
+}
+
+.ubicar-capa {
+  font: inherit;
+  font-size: 12px;
+  color: #284359;
+  background: #eef4f7;
+  border: 1px solid #ccdce6;
+  border-radius: 6px;
+  padding: 4px 7px;
+  cursor: pointer;
+}
+
+.ubicar-capa:disabled {
+  opacity: .45;
+  cursor: default;
+}
+
 .legend-predios {
   border-color: #b7bbc2;
   background: rgba(156, 163, 175, 0.25);
@@ -876,3 +912,4 @@ body {
     max-height: 380px;
   }
 }
+
